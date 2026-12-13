@@ -1,0 +1,21 @@
+{
+  "name": "commute-worlds-remix",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Commute Worlds 3.0 — Living City (remix): a living-city life simulator built with Three.js.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.170.0",
+    "typescript": "^5.6.3",
+    "vite": "^6.0.7"
+  }
+}
