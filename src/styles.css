@@ -94,7 +94,7 @@ canvas {
 
 #comminfo {
   position: fixed;
-  top: 62px;
+  top: 104px;
   left: 50%;
   transform: translateX(-50%);
   padding: 6px 14px;
@@ -120,6 +120,33 @@ canvas {
   font-weight: 700;
   font-size: 14px;
   pointer-events: none;
+}
+
+#dir {
+  position: fixed;
+  top: 62px;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+#dir span {
+  color: #4fc3f7;
+  font-size: 30px;
+  line-height: 1;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.75);
+  transform-origin: center;
+}
+#dir i {
+  font-style: normal;
+  color: #bfe8ff;
+  font-size: 12px;
+  font-weight: 700;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
 }
 
 #prompt {

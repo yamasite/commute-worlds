@@ -253,7 +253,6 @@ let messageT = 0;
 let last = 0;
 let started = false;
 let lastSave = 0;
-let atHome = true;
 const music = new Audio('assets/music.mp3');
 const SPEED = 8;
 const CONFETTI = [0xffd94a, 0xff9e3a, 0x59c7ff, 0xb07bff, 0x7fdc7a, 0xff6b7a];
@@ -454,6 +453,7 @@ function newGame(): void {
   setMusic();
   document.getElementById('title')!.setAttribute('hidden', '');
   started = true;
+  startCommute();
   save();
   try {
     if (!localStorage.getItem('commute-worlds:tutorial')) {
@@ -477,6 +477,7 @@ function continueGame(): void {
   setMusic();
   document.getElementById('title')!.setAttribute('hidden', '');
   started = true;
+  startCommute();
 }
 
 export function startGame(): void {
@@ -486,6 +487,7 @@ export function startGame(): void {
     <div id="danger"></div>
     <div id="comminfo"></div>
     <div id="goal"></div>
+    <div id="dir"><span>▲</span><i id="dir-dist"></i></div>
     <div id="prompt"></div>
     <div id="tutorial" hidden><div class="panel"><h2>How to play</h2><ul>
       <li>🚶 Walk, drive, or ride to work — dodge the traffic.</li>
@@ -634,7 +636,6 @@ export function startGame(): void {
     teleport(x: number, z: number) {
       playerGroup.position.set(x, 0, z);
     },
-    atHome: () => atHome,
     money: () => money,
     seeds: () => seeds,
     freedom: () => freedom,
@@ -1517,6 +1518,10 @@ function nextCity(): void {
   say(`📍 ${CITIES[city].name}`);
 }
 
+function startCommute(): void {
+  pickTransport('walk');
+}
+
 function pickTransport(t: Transport): void {
   const cfg = TRANSPORTS[t];
   const freeWithCard = (t === 'bus' || t === 'metro') && hasFareCard;
@@ -1658,6 +1663,11 @@ function endCommute(reason: 'arrive' | 'late' | 'death'): void {
   }
   showCharacter();
   if (reason === 'death') playerGroup.position.set(LAYOUT.home.x, 0, LAYOUT.home.z);
+  // start the next commute (continuous loop) unless you've escaped
+  if (freedom < 100) {
+    playerGroup.position.set(LAYOUT.start.x, 0, LAYOUT.start.z);
+    startCommute();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1705,16 +1715,6 @@ function update(dt: number, now: number): void {
     const [cx, cz] = resolveCollision(playerGroup.position.x, playerGroup.position.z, playerRadius());
     playerGroup.position.x = cx;
     playerGroup.position.z = cz;
-  }
-
-  // auto-start the commute on foot when you walk out of the home area
-  if (started && !commuting) {
-    const dHome = Math.hypot(playerGroup.position.x - LAYOUT.home.x, playerGroup.position.z - LAYOUT.home.z);
-    if (dHome < 4) atHome = true;
-    else if (dHome > 6 && atHome) {
-      atHome = false;
-      pickTransport('walk');
-    }
   }
 
   // walk bob
@@ -2153,4 +2153,10 @@ function drawHud(): void {
   m.textContent = escaped ? '✨ YOU ESCAPED THE RAT RACE ✨' : messageT > 0 ? message : '';
   (document.getElementById('prompt') as HTMLElement).textContent = promptText();
   (document.getElementById('goal') as HTMLElement).textContent = goalText();
+  // on-screen compass arrow pointing to the office
+  const dx = LAYOUT.work.x - playerGroup.position.x;
+  const dz = LAYOUT.work.z - playerGroup.position.z;
+  const ang = Math.atan2(dx, -dz);
+  (document.querySelector('#dir span') as HTMLElement).style.transform = `rotate(${ang}rad)`;
+  (document.getElementById('dir-dist') as HTMLElement).textContent = `${Math.round(Math.hypot(dx, dz))}m`;
 }
