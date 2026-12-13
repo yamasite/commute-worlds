@@ -108,10 +108,18 @@ interface TrafficCar {
   crashed?: boolean;
 }
 interface TrafficLight {
-  bulb: THREE.Mesh;
+  red: THREE.Mesh;
+  yellow: THREE.Mesh;
+  green: THREE.Mesh;
+  x: number;
   z: number;
   timer: number;
-  green: boolean;
+  phase: 'green' | 'yellow' | 'red';
+}
+interface PedLight {
+  red: THREE.Mesh;
+  green: THREE.Mesh;
+  z: number;
 }
 interface Walker {
   mesh: THREE.Group;
@@ -121,6 +129,7 @@ interface Walker {
 
 let trafficCars: TrafficCar[] = [];
 let trafficLights: TrafficLight[] = [];
+let pedLights: PedLight[] = [];
 let walkers: Walker[] = [];
 let crossers: { mesh: THREE.Group; dir: number; z: number }[] = [];
 interface TwoWheeler {
@@ -255,6 +264,7 @@ let started = false;
 let lastSave = 0;
 const music = new Audio('assets/music.mp3');
 const SPEED = 8;
+const CROSSWALKS = [-10, 0, 10];
 const CONFETTI = [0xffd94a, 0xff9e3a, 0x59c7ff, 0xb07bff, 0x7fdc7a, 0xff6b7a];
 
 const labelCache = new Map<string, THREE.Sprite>();
@@ -393,7 +403,7 @@ interface Npc {
 const NPC_DATA: NpcData[] = [
   { name: 'Mrs. Sato', x: -14, z: -14, color: 0xb56a8a, lines: ['The early train is always emptier.', 'I remember when this street was all trees.'] },
   { name: 'Bao', x: 18, z: 12, color: 0x6a8a5a, lines: ['Fresh veggies, straight from my brother\u2019s farm.', 'You look tired. Take care of yourself.'] },
-  { name: 'Commuter', x: 6.8, z: -18, color: 0x4a7a8a, lines: ['One more day. We\u2019ve got this.', 'The clock never stops, does it?'] },
+  { name: 'Commuter', x: 10.25, z: -18, color: 0x4a7a8a, lines: ['One more day. We\u2019ve got this.', 'The clock never stops, does it?'] },
   { name: 'Kai', x: -18, z: 16, color: 0x8a5a8a, lines: ['Missed the bus again…', 'At least the walk is nice.'] },
   { name: 'Rosa', x: 14, z: 6, color: 0xd26a4a, lines: ['The metro is always packed.', 'I bring a book for the ride.'] },
 ];
@@ -681,6 +691,30 @@ function groundMat(c: number): THREE.MeshToonMaterial {
   return new THREE.MeshToonMaterial({ color: c });
 }
 
+let asphaltTex: THREE.CanvasTexture | null = null;
+let roadMat: THREE.MeshToonMaterial | null = null;
+function roadMaterial(): THREE.MeshToonMaterial {
+  if (!roadMat) {
+    const cv = document.createElement('canvas');
+    cv.width = 64;
+    cv.height = 64;
+    const ctx = cv.getContext('2d')!;
+    ctx.fillStyle = '#4a4f55';
+    ctx.fillRect(0, 0, 64, 64);
+    for (let i = 0; i < 700; i++) {
+      const v = 60 + Math.random() * 70;
+      ctx.fillStyle = `rgba(${v | 0},${v | 0},${(v + 10) | 0},${0.2 + Math.random() * 0.35})`;
+      ctx.fillRect(Math.random() * 64, Math.random() * 64, 1 + Math.random() * 1.6, 1 + Math.random() * 1.6);
+    }
+    asphaltTex = new THREE.CanvasTexture(cv);
+    asphaltTex.wrapS = THREE.RepeatWrapping;
+    asphaltTex.wrapT = THREE.RepeatWrapping;
+    asphaltTex.repeat.set(4, 80);
+    roadMat = new THREE.MeshToonMaterial({ color: 0xffffff, map: asphaltTex });
+  }
+  return roadMat;
+}
+
 function rebuildHub(): void {
   while (hubGroup.children.length) hubGroup.remove(hubGroup.children[0]);
   plotMeshes = [];
@@ -705,14 +739,29 @@ function rebuildHub(): void {
   accidentTimer = 25;
   const c = CITIES[city];
   hubGroup.add(mesh(new THREE.PlaneGeometry(160, 120), groundMat(c.ground), 0, 0, 0).rotateX(-Math.PI / 2));
-  // Street: sidewalks → bike lanes → car lanes → bike lanes → sidewalks
-  hubGroup.add(mesh(new THREE.PlaneGeometry(2.0, 120), groundMat(0xbfae93), -6.8, 0.01, 0).rotateX(-Math.PI / 2));
-  hubGroup.add(mesh(new THREE.PlaneGeometry(2.0, 120), groundMat(0xbfae93), 6.8, 0.01, 0).rotateX(-Math.PI / 2));
-  hubGroup.add(mesh(new THREE.PlaneGeometry(1.8, 120), groundMat(0x3f6b5a), -4.9, 0.02, 0).rotateX(-Math.PI / 2));
-  hubGroup.add(mesh(new THREE.PlaneGeometry(1.8, 120), groundMat(0x3f6b5a), 4.9, 0.02, 0).rotateX(-Math.PI / 2));
-  hubGroup.add(mesh(new THREE.PlaneGeometry(8, 120), groundMat(0x4a4f55), 0, 0.03, 0).rotateX(-Math.PI / 2));
-  for (let z = -58; z < 58; z += 4) hubGroup.add(mesh(new THREE.PlaneGeometry(0.24, 2.1), groundMat(0xe8e3d4), 0, 0.04, z).rotateX(-Math.PI / 2));
-  for (const ex of [-4, 4]) hubGroup.add(mesh(new THREE.PlaneGeometry(0.16, 120), groundMat(0xe8e3d4), ex, 0.035, 0).rotateX(-Math.PI / 2));
+  // Street with curbs: 4-lane car road → bike lanes → raised sidewalks
+  const roadLen = 120;
+  hubGroup.add(mesh(new THREE.PlaneGeometry(14, roadLen), roadMaterial(), 0, 0.01, 0).rotateX(-Math.PI / 2));
+  hubGroup.add(mesh(new THREE.BoxGeometry(2.0, 0.07, roadLen), groundMat(0x3f6b5a), -8, 0.035, 0));
+  hubGroup.add(mesh(new THREE.BoxGeometry(2.0, 0.07, roadLen), groundMat(0x3f6b5a), 8, 0.035, 0));
+  hubGroup.add(mesh(new THREE.BoxGeometry(2.5, 0.16, roadLen), groundMat(0xc8b294), -10.25, 0.08, 0));
+  hubGroup.add(mesh(new THREE.BoxGeometry(2.5, 0.16, roadLen), groundMat(0xc8b294), 10.25, 0.08, 0));
+  // lane markings: dashed center + lane dividers + solid edge lines
+  for (let z = -58; z < 58; z += 4) {
+    hubGroup.add(mesh(new THREE.PlaneGeometry(0.22, 2.0), groundMat(0xf0ead8), 0, 0.02, z).rotateX(-Math.PI / 2));
+    hubGroup.add(mesh(new THREE.PlaneGeometry(0.22, 2.0), groundMat(0xf0ead8), -3.5, 0.02, z).rotateX(-Math.PI / 2));
+    hubGroup.add(mesh(new THREE.PlaneGeometry(0.22, 2.0), groundMat(0xf0ead8), 3.5, 0.02, z).rotateX(-Math.PI / 2));
+  }
+  for (const ex of [-7, 7]) hubGroup.add(mesh(new THREE.PlaneGeometry(0.14, roadLen), groundMat(0xf0ead8), ex, 0.02, 0).rotateX(-Math.PI / 2));
+  // lane direction arrows
+  for (let z = -40; z <= 40; z += 20) {
+    for (const [ax, adir] of [[-5.25, 1], [-1.75, 1], [1.75, -1], [5.25, -1]] as [number, number][]) {
+      const arr = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.8, 3), new THREE.MeshBasicMaterial({ color: 0xf0ead8 }));
+      arr.rotation.x = adir === 1 ? Math.PI / 2 : -Math.PI / 2;
+      arr.position.set(ax, 0.03, z);
+      hubGroup.add(arr);
+    }
+  }
   // (no parked vehicles — every car is in moving traffic)
 
   const wall = () => c.walls[Math.floor(Math.random() * c.walls.length)];
@@ -819,15 +868,17 @@ function buildCityscape(): void {
   const vRoads = [-64, -52, -44, -28, 28, 44, 52, 64];
   const hRoads = [-50, -38, -26, 26, 38, 50];
   for (const rx of vRoads) {
-    hubGroup.add(mesh(new THREE.PlaneGeometry(5, 120), groundMat(0x4a4f55), rx, 0.025, 0).rotateX(-Math.PI / 2));
+    hubGroup.add(mesh(new THREE.BoxGeometry(5, 0.06, 120), roadMaterial(), rx, 0.03, 0));
+    for (let z = -58; z < 58; z += 5) hubGroup.add(mesh(new THREE.PlaneGeometry(0.14, 2.0), groundMat(0xf0ead8), rx, 0.07, z).rotateX(-Math.PI / 2));
   }
   for (const rz of hRoads) {
-    hubGroup.add(mesh(new THREE.PlaneGeometry(160, 5), groundMat(0x4a4f55), 0, 0.025, rz).rotateX(-Math.PI / 2));
+    hubGroup.add(mesh(new THREE.BoxGeometry(160, 0.06, 5), roadMaterial(), 0, 0.03, rz));
+    for (let x = -74; x < 74; x += 5) hubGroup.add(mesh(new THREE.PlaneGeometry(2.0, 0.14), groundMat(0xf0ead8), x, 0.07, rz).rotateX(-Math.PI / 2));
   }
   // street lamps along the main street and secondary roads
   for (let z = -48; z <= 48; z += 12) {
-    buildStreetLamp(-6.8, z);
-    buildStreetLamp(6.8, z);
+    buildStreetLamp(-10.25, z);
+    buildStreetLamp(10.25, z);
   }
   for (const rx of vRoads) {
     for (let z = -44; z <= 44; z += 20) buildStreetLamp(rx + 3, z);
@@ -839,7 +890,7 @@ function buildCityscape(): void {
     guard++;
     const x = (Math.random() - 0.5) * 150;
     const z = (Math.random() - 0.5) * 110;
-    if (Math.abs(x) < 9) continue; // main street (full length)
+    if (Math.abs(x) < 12) continue; // main street (full length)
     if (Math.abs(x) < 22 && Math.abs(z) < 22) continue; // central downtown
     if (vRoads.some((r) => Math.abs(Math.abs(x) - r) < 4)) continue; // vertical roads
     if (hRoads.some((r) => Math.abs(Math.abs(z) - r) < 4)) continue; // horizontal roads
@@ -858,7 +909,7 @@ function buildGroundDetails(): void {
   for (let i = 0; i < 130; i++) {
     const x = (Math.random() - 0.5) * 150;
     const z = (Math.random() - 0.5) * 110;
-    if (Math.abs(x) < 9) continue; // keep the main street clear
+    if (Math.abs(x) < 12) continue; // keep the main street clear
     const r = Math.random();
     if (r < 0.55) {
       hubGroup.add(mesh(new THREE.ConeGeometry(0.14, 0.5, 4), new THREE.MeshToonMaterial({ color: 0x5a9a44 }), x, 0.25, z));
@@ -872,7 +923,7 @@ function buildGroundDetails(): void {
 }
 
 function buildStreetProps(): void {
-  for (const [x, z] of [[-6.8, -4], [6.8, 6], [-6.8, 16], [6.8, -14]]) {
+  for (const [x, z] of [[-10.25, -4], [10.25, 6], [-10.25, 16], [10.25, -14]]) {
     const g = new THREE.Group();
     g.add(mesh(new THREE.BoxGeometry(1.4, 0.12, 0.5), new THREE.MeshToonMaterial({ color: 0x6b4a2f }), 0, 0.5, 0));
     for (const bx of [-0.6, 0.6]) g.add(mesh(new THREE.BoxGeometry(0.1, 0.5, 0.4), new THREE.MeshToonMaterial({ color: 0x3a2a1a }), bx, 0.25, 0));
@@ -880,7 +931,7 @@ function buildStreetProps(): void {
     hubGroup.add(g);
     solid(x, z, 0.8, 0.35);
   }
-  for (const [x, z] of [[-6.8, 10], [6.8, 18]]) {
+  for (const [x, z] of [[-10.25, 10], [10.25, 18]]) {
     const g = new THREE.Group();
     g.add(mesh(new THREE.BoxGeometry(1, 0.5, 1), new THREE.MeshToonMaterial({ color: 0x8a6a46 }), 0, 0.25, 0));
     g.add(mesh(new THREE.SphereGeometry(0.35, 6, 5), new THREE.MeshToonMaterial({ color: 0x3f7a3a }), 0, 0.75, 0));
@@ -888,7 +939,7 @@ function buildStreetProps(): void {
     hubGroup.add(g);
     solid(x, z, 0.6, 0.6);
   }
-  for (const [x, z] of [[6.8, -6], [-6.8, 12]]) {
+  for (const [x, z] of [[10.25, -6], [-10.25, 12]]) {
     const g = new THREE.Group();
     for (const px of [-0.8, 0.8]) g.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 6), new THREE.MeshToonMaterial({ color: 0x2b3238 }), px, 1.1, 0));
     g.add(mesh(new THREE.BoxGeometry(2, 0.15, 1.2), new THREE.MeshToonMaterial({ color: 0x3a7a8a }), 0, 2.2, 0));
@@ -1043,7 +1094,7 @@ function buildBusStops(): void {
   const route = ROUTES.bus;
   for (const i of [...STOPS.bus, 0]) {
     const [x, z] = route[i];
-    buildBusStop(x >= 0 ? 6.8 : -6.8, z);
+    buildBusStop(x >= 0 ? 10.25 : -10.25, z);
   }
 }
 
@@ -1054,36 +1105,75 @@ function buildTraffic(): void {
   const carColors = [0x8a4b3a, 0x2e6f8e, 0xd2c14e, 0x3a8a6a, 0xb0573a, 0x4a7a8a];
 
   // crosswalks (zebra stripes) at multiple points
-  for (const z of [-6, -2, 2, 6, 12]) {
-    for (let x = -3.5; x <= 3.5; x += 1) {
+  for (const z of CROSSWALKS) {
+    for (let x = -6.5; x <= 6.5; x += 1) {
       hubGroup.add(mesh(new THREE.BoxGeometry(0.7, 0.02, 0.5), new THREE.MeshToonMaterial({ color: 0xe8e3d4 }), x, 0.045, z));
     }
   }
-  // traffic lights at the two main intersections
-  for (const z of [-6, 12]) {
+  // stop lines before each crosswalk
+  for (const z of CROSSWALKS) {
+    hubGroup.add(mesh(new THREE.PlaneGeometry(13, 0.4), new THREE.MeshToonMaterial({ color: 0xf0ead8 }), 0, 0.02, z - 1.6).rotateX(-Math.PI / 2));
+    hubGroup.add(mesh(new THREE.PlaneGeometry(13, 0.4), new THREE.MeshToonMaterial({ color: 0xf0ead8 }), 0, 0.02, z + 1.6).rotateX(-Math.PI / 2));
+  }
+  // traffic lights at every vertical-road × horizontal-road intersection, plus main-street crosswalks
+  const vRoadsL = [0, -28, 28, -44, 44, -52, 52];
+  const hRoadsL = [-50, -38, -26, 26, 38, 50];
+  const lightPts: [number, number][] = [];
+  for (const x of vRoadsL) for (const z of hRoadsL) lightPts.push([x, z]);
+  for (const z of CROSSWALKS) lightPts.push([0, z]);
+  for (const [lx, lz] of lightPts) {
+    const poleX = lx === 0 ? 9 : lx + 2.6;
     const pole = new THREE.Group();
-    pole.add(mesh(new THREE.CylinderGeometry(0.08, 0.08, 4.2, 6), new THREE.MeshToonMaterial({ color: 0x2b3238 }), 0, 2.1, 0));
-    pole.add(mesh(new THREE.BoxGeometry(0.5, 0.9, 0.4), new THREE.MeshToonMaterial({ color: 0x1b2230 }), 0, 3.9, 0));
-    const bulb = mesh(new THREE.SphereGeometry(0.16, 8, 6), new THREE.MeshBasicMaterial({ color: 0x2fdf5a }), 0, 4.15, 0.21);
-    bulb.castShadow = false;
-    pole.add(bulb);
-    pole.position.set(4.2, 0, z);
+    pole.add(mesh(new THREE.CylinderGeometry(0.08, 0.08, 4.6, 6), new THREE.MeshToonMaterial({ color: 0x2b3238 }), 0, 2.3, 0));
+    pole.add(mesh(new THREE.BoxGeometry(0.62, 1.5, 0.4), new THREE.MeshToonMaterial({ color: 0x1b2230 }), 0, 4.1, 0));
+    const mk = (y: number) => {
+      const l = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 6), new THREE.MeshBasicMaterial({ color: 0x222222 }));
+      l.position.set(0, y, 0.21);
+      l.castShadow = false;
+      pole.add(l);
+      return l;
+    };
+    const red = mk(4.55);
+    const yellow = mk(4.1);
+    const green = mk(3.65);
+    pole.position.set(poleX, 0, lz);
     hubGroup.add(pole);
-    trafficLights.push({ bulb, z, timer: Math.random() * 5, green: true });
+    trafficLights.push({ red, yellow, green, x: lx, z: lz, timer: Math.random() * 8, phase: 'green' });
+  }
+  // pedestrian signals at crosswalk corners (walk when cars are stopped)
+  pedLights = [];
+  for (const z of CROSSWALKS) {
+    for (const x of [-9, 9]) {
+      const pole = new THREE.Group();
+      pole.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.6, 6), new THREE.MeshToonMaterial({ color: 0x2b3238 }), 0, 1.3, 0));
+      pole.add(mesh(new THREE.BoxGeometry(0.34, 0.72, 0.26), new THREE.MeshToonMaterial({ color: 0x1b2230 }), 0, 2.35, 0));
+      const mk = (y: number) => {
+        const l = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshBasicMaterial({ color: 0x222222 }));
+        l.position.set(0, y, 0.14);
+        l.castShadow = false;
+        pole.add(l);
+        return l;
+      };
+      const red = mk(2.5);
+      const green = mk(2.2);
+      pole.position.set(x, 0, z);
+      hubGroup.add(pole);
+      pedLights.push({ red, green, z });
+    }
   }
 
   // moving cars (right-hand traffic: east lane north, west lane south)
   const kinds: VehicleKind[] = ['sedan', 'hatch', 'suv', 'truck', 'sports', 'taxi', 'van', 'pickup'];
-  // distribute cars across the main street + secondary vertical roads to avoid crowding
+  // distribute cars across the main street (4 lanes) + secondary vertical roads
   const roads = [0, -28, 28, -44, 44, -52, 52];
   let spawned = 0;
   for (let ri = 0; ri < roads.length; ri++) {
     const roadX = roads[ri];
-    const count = roadX === 0 ? 6 : 1;
-    for (let j = 0; j < count; j++) {
-      const dir = (ri + j) % 2 === 0 ? 1 : -1;
-      const laneX = roadX === 0 ? (dir === 1 ? -2 : 2) : roadX + (dir === 1 ? -1.4 : 1.4);
-      const car = buildVehicle(kinds[spawned % kinds.length], laneX, -45 + j * 18 + Math.random() * 5, carColors[spawned % carColors.length]);
+    const lanes = roadX === 0 ? [-5.25, -1.75, 1.75, 5.25] : [roadX - 1.4, roadX + 1.4];
+    for (let j = 0; j < lanes.length; j++) {
+      const laneX = lanes[j];
+      const dir = laneX < roadX ? 1 : -1;
+      const car = buildVehicle(kinds[spawned % kinds.length], laneX, -45 + ((j * 9 + ri * 7) % 40) + Math.random() * 4, carColors[spawned % carColors.length]);
       if (dir === 1) car.rotation.y = Math.PI;
       hubGroup.add(car);
       colliders.push({ x: laneX, z: 0, hw: 0.9, hd: 1.7, dyn: () => [car.position.x, car.position.z] });
@@ -1095,7 +1185,7 @@ function buildTraffic(): void {
   // pedestrians — a livelier crowd on the sidewalks
   const walkerColors = [0x6a7c8a, 0xb56a8a, 0x6a8a5a, 0x4a7a8a, 0x8a6a46, 0x7a5a8a, 0x5a8a7a, 0x9a6a4a, 0x3a7a8a, 0xa06a5a];
   for (let i = 0; i < 24; i++) {
-    const side = i % 2 === 0 ? -6.8 : 6.8;
+    const side = i % 2 === 0 ? -10.25 : 10.25;
     const dir = i % 3 === 0 ? 1 : -1;
     const p = buildWalker(walkerColors[i % walkerColors.length]);
     p.position.set(side, 0, -40 + i * 3.4);
@@ -1105,11 +1195,11 @@ function buildTraffic(): void {
 
   // pedestrians crossing at crosswalks (can be struck by cars)
   crossers = [];
-  const crossZs = [-6, -2, 2, 6, 12];
+  const crossZs = CROSSWALKS;
   for (let i = 0; i < 12; i++) {
     const z = crossZs[i % crossZs.length];
     const c = buildWalker([0x8a5a8a, 0x5a8a7a, 0x9a6a4a, 0x6a8a5a, 0x4a7a8a, 0xb56a8a][i % 6]);
-    c.position.set(i % 2 === 0 ? -3 : 3, 0, z);
+    c.position.set(i % 2 === 0 ? -6 : 6, 0, z);
     hubGroup.add(c);
     crossers.push({ mesh: c, dir: i % 2 === 0 ? 1 : -1, z });
   }
@@ -1118,7 +1208,7 @@ function buildTraffic(): void {
   twoWheelers = [];
   for (let i = 0; i < 4; i++) {
     const dir = i % 2 === 0 ? 1 : -1;
-    const laneX = dir === 1 ? -4.9 : 4.9;
+    const laneX = dir === 1 ? -8 : 8;
     const b = buildBicycle();
     b.position.set(laneX, 0, -40 + i * 20);
     if (dir === 1) b.rotation.y = Math.PI;
@@ -1128,7 +1218,7 @@ function buildTraffic(): void {
   }
   for (let i = 0; i < 3; i++) {
     const dir = i % 2 === 0 ? 1 : -1;
-    const laneX = dir === 1 ? -4.9 : 4.9;
+    const laneX = dir === 1 ? -8 : 8;
     const m = buildMotorcycle();
     m.position.set(laneX, 0, -30 + i * 25);
     if (dir === 1) m.rotation.y = Math.PI;
@@ -1315,7 +1405,7 @@ function spawnAmbulance(target: { x: number; z: number }): void {
   light.position.set(0, 1.4, 0.3);
   a.add(light);
   ambulanceLight = light;
-  a.position.set(target.x, 0, target.z - 12);
+  a.position.set(target.x, 0, target.z - 6);
   a.rotation.y = Math.PI;
   hubGroup.add(a);
   ambulance = a;
@@ -1776,18 +1866,27 @@ function update(dt: number, now: number): void {
   // traffic: lights, cars, pedestrians
   for (const l of trafficLights) {
     l.timer += dt;
-    if (l.timer > 5) {
-      l.timer = 0;
-      l.green = !l.green;
-    }
-    (l.bulb.material as THREE.MeshBasicMaterial).color.set(l.green ? 0x2fdf5a : 0xff3b4d);
+    if (l.phase === 'green' && l.timer > 5) { l.phase = 'yellow'; l.timer = 0; }
+    else if (l.phase === 'yellow' && l.timer > 1.5) { l.phase = 'red'; l.timer = 0; }
+    else if (l.phase === 'red' && l.timer > 5) { l.phase = 'green'; l.timer = 0; }
+    (l.red.material as THREE.MeshBasicMaterial).color.set(l.phase === 'red' ? 0xff3b4d : 0x441116);
+    (l.yellow.material as THREE.MeshBasicMaterial).color.set(l.phase === 'yellow' ? 0xffd94a : 0x443d10);
+    (l.green.material as THREE.MeshBasicMaterial).color.set(l.phase === 'green' ? 0x2fdf5a : 0x11331a);
+  }
+  // pedestrian signals: green "walk" only when the vehicle light is red
+  for (const p of pedLights) {
+    const veh = trafficLights.find((l) => Math.abs(l.x) < 2 && Math.abs(l.z - p.z) < 1);
+    const walk = veh ? veh.phase === 'red' : true;
+    (p.red.material as THREE.MeshBasicMaterial).color.set(walk ? 0x441116 : 0xff3b4d);
+    (p.green.material as THREE.MeshBasicMaterial).color.set(walk ? 0x2fdf5a : 0x11331a);
   }
   for (const car of trafficCars) {
     if (car.crashed) continue;
     let stop = false;
     for (const l of trafficLights) {
+      if (Math.abs(l.x - car.mesh.position.x) > 2) continue;
       const ahead = l.z - car.mesh.position.z;
-      if (Math.sign(ahead) === car.dir && Math.abs(ahead) < 5.5 && !l.green) stop = true;
+      if (Math.sign(ahead) === car.dir && Math.abs(ahead) < 5.5 && l.phase !== 'green') stop = true;
     }
     const pz = playerGroup.position.z;
     const aheadP = pz - car.mesh.position.z;
@@ -1836,8 +1935,8 @@ function update(dt: number, now: number): void {
   for (let i = crossers.length - 1; i >= 0; i--) {
     const cr = crossers[i];
     // wait for the traffic light (cross only on red) and look further ahead for cars
-    const light = trafficLights.find((l) => Math.abs(l.z - cr.z) < 1);
-    const lightRed = light ? !light.green : true;
+    const light = trafficLights.find((l) => Math.abs(l.x) < 2 && Math.abs(l.z - cr.z) < 1);
+    const lightRed = light ? light.phase === 'red' : true;
     let carNear = false;
     for (const car of trafficCars) {
       if (Math.abs(car.mesh.position.z - cr.z) < 3.0 && Math.abs(car.mesh.position.x - cr.mesh.position.x) < 3.5 && Math.abs(car.vel) > 1) {
@@ -1847,8 +1946,8 @@ function update(dt: number, now: number): void {
     }
     if (lightRed && !carNear) {
       cr.mesh.position.x += cr.dir * 2.0 * dt;
-      if (cr.mesh.position.x > 6.8) cr.dir = -1;
-      if (cr.mesh.position.x < -6.8) cr.dir = 1;
+      if (cr.mesh.position.x > 6.5) cr.dir = -1;
+      if (cr.mesh.position.x < -6.5) cr.dir = 1;
     }
     cr.mesh.position.y = Math.abs(Math.sin(now * 0.01 + cr.mesh.position.x)) * 0.1;
     let hitCar: TrafficCar | null = null;
@@ -1930,19 +2029,20 @@ function update(dt: number, now: number): void {
       const dz = pedIncident.pos.z - ambulance.position.z;
       const d = Math.hypot(dx, dz) || 1;
       if (d > 2.5) {
-        ambulance.position.x += (dx / d) * 10 * dt;
-        ambulance.position.z += (dz / d) * 10 * dt;
+        ambulance.position.x += (dx / d) * 14 * dt;
+        ambulance.position.z += (dz / d) * 14 * dt;
         ambulance.rotation.y = Math.atan2(dx, dz) + Math.PI;
       } else {
         ambulancePhase = 'pickup';
-        pickupTimer = 1.2;
+        pickupTimer = 0.6;
       }
     } else if (ambulancePhase === 'pickup') {
       if (ambulanceLight) ambulanceLight.visible = Math.floor(now * 6) % 2 === 0;
-      // wait for the body to land, then pick it up and leave
+      // clear the dead body as the ambulance loads it
       if (pedIncident.body) {
         pickupTimer -= dt;
         if (pickupTimer <= 0) {
+          spawnBurst(pedIncident.body.position.clone(), 0xffffff);
           hubGroup.remove(pedIncident.body);
           pedIncident.body = null;
           ambulancePhase = 'leave';
@@ -2010,7 +2110,14 @@ function update(dt: number, now: number): void {
   }
   // cross-traffic (east-west) cars — dodge at the crossings
   for (const h of hCars) {
-    h.mesh.position.x += h.dir * h.speed * dt;
+    let stop = false;
+    for (const l of trafficLights) {
+      if (Math.abs(l.z - h.mesh.position.z) < 1 && l.phase !== 'green') {
+        const ahead = l.x - h.mesh.position.x;
+        if (Math.sign(ahead) === h.dir && Math.abs(ahead) < 6) stop = true;
+      }
+    }
+    if (!stop) h.mesh.position.x += h.dir * h.speed * dt;
     if (h.mesh.position.x > 70) h.mesh.position.x = -70;
     if (h.mesh.position.x < -70) h.mesh.position.x = 70;
     if (Math.hypot(h.mesh.position.x - playerGroup.position.x, h.mesh.position.z - playerGroup.position.z) < 1.0) {
